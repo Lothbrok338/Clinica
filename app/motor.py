@@ -528,6 +528,52 @@ def resumen(cierres, items, per, alertas_total, nv_total_pie):
     return tot
 
 
+def _bs(x):
+    return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _bs_signo(x):
+    return ("+" if x >= 0 else "-") + _bs(abs(x))
+
+
+def cuadre(items, netvalle):
+    """Cuadre explicado: NETVALLE = ATC neto + comisión ATC + efectivo, contra lo encontrado en banco."""
+    ok = lambda r: r["estado"] in RESUELTOS
+    atc = [r for r in items if r["modalidad"].startswith("ATC")]
+    ef = [r for r in items if r["modalidad"] == "EFECTIVO"]
+    def fila(concepto, esp, ban):
+        return {"concepto": concepto, "esperado": round(esp, 2), "banco": round(ban, 2), "diferencia": round(ban - esp, 2)}
+    filas = [
+        fila("ATC neto (lo que ATC abona al banco)", sum(r["esperado"] for r in atc), sum(r["monto_banco"] for r in atc if ok(r))),
+        fila("Comisión ATC (la descuenta ATC)", sum(r["comision"] for r in atc), sum(r["comision"] for r in atc if ok(r))),
+        fila("Efectivo (NETVALLE − ATC bruto)", sum(r["esperado"] for r in ef), sum(r["monto_banco"] for r in ef if ok(r))),
+    ]
+    total = fila("TOTAL NETVALLE", netvalle, sum(f["banco"] for f in filas))
+    problemas = []
+    for r in sorted(items, key=lambda x: (x["fecha"], x["modalidad"])):
+        if not ok(r):
+            if r["esperado"] < 0:
+                motivo = "ATC cobró más que lo facturado en NETVALLE ese día."
+            elif r["estado"] == PEND:
+                motivo = "El extracto todavía no llega a la fecha del depósito."
+            elif r["estado"] == DIFI and r["candidatos"]:
+                c = r["candidatos"][0]
+                motivo = (f"No hay depósito por ese importe. El más cercano: {c['banco']} {c['fecha']:%d/%m} "
+                          f"op {c['op']} por {_bs(c['importe'])} (dif {_bs_signo(c['importe'] - r['esperado'])}).")
+            elif r["candidatos"]:
+                motivo = f"Hay {len(r['candidatos'])} depósitos posibles por el mismo importe: elija uno."
+            else:
+                motivo = "No se encontró el depósito en los extractos."
+            problemas.append({"fecha": r["fecha"], "modalidad": r["modalidad"], "esperado": r["esperado"],
+                              "banco": None, "diferencia": round(-r["esperado"], 2), "motivo": motivo, "accion": True})
+        elif abs(r["monto_banco"] - r["esperado"]) >= 0.01:
+            problemas.append({"fecha": r["fecha"], "modalidad": r["modalidad"], "esperado": r["esperado"],
+                              "banco": r["monto_banco"], "diferencia": round(r["monto_banco"] - r["esperado"], 2),
+                              "motivo": f"Confirmado manualmente con diferencia (op {r['asignacion']}).", "accion": False})
+    cuadra = not problemas and abs(total["diferencia"]) < 0.01
+    return {"filas": filas, "total": total, "problemas": problemas, "cuadra": cuadra}
+
+
 # ════════════════════════════ 5. EXCEL ════════════════════════════
 AZUL, BLANCO = "1F4E78", "FFFFFF"
 F_OK, F_PEND, F_ROJO, F_EDIT, F_GRIS = "C6EFCE", "FFEB9C", "FFC7CE", "DDEBF7", "F2F2F2"
@@ -579,31 +625,42 @@ def exportar_hoja(path, ctx):
     ws["A1"].font = Font(bold=True, size=14, color=AZUL)
     ws["A2"] = f"Generado {dt.datetime.now():%d/%m/%Y %H:%M} · QuickClínica v{VERSION}"
     ws["A2"].font = Font(italic=True, color="7F7F7F")
-    filas = [("NETVALLE no anulado" + (" (hasta el corte)" if corte is not None else ""), tot["netvalle"]), ("  incl. facturas INCOMPLETAS", tot["incompletas"]),
-             ("ATC bruto", tot["atc_bruto"]), ("Comisiones ATC", tot["comision"]), ("ATC neto", tot["atc_neto"]),
-             ("Efectivo (NETVALLE − ATC bruto)", tot["efectivo"]), ("Conciliado", tot["conciliado"]),
-             ("Pendiente", tot["pendiente"]), ("Inconsistencia (efectivo negativo)", tot["inconsistencia"]),
-             ("Diferencias (banco − esperado)", tot["diferencias"]),
-             ("Partidas observadas / pendientes", tot["observadas"])]
-    if corte is not None:
-        filas.append(("Posterior al corte: pendiente de regularización", tot["post_corte"]))
-    _hdr(ws, 4, ["Concepto", "Importe Bs"])
-    for i, (k, v) in enumerate(filas, 5):
-        ws.cell(i, 1, k).border = BORDE
-        c = ws.cell(i, 2, v)
-        c.border = BORDE
-        c.number_format = NUM if isinstance(v, float) else "0"
-    i += 1
-    ws.cell(i, 1, "ESTADO GENERAL").font = Font(bold=True)
-    c = ws.cell(i, 2, tot["estado_general"])
-    c.font = Font(bold=True)
-    c.fill = _fill(F_OK if tot["estado_general"].startswith("CONCILIADO –") else F_PEND)
+    cq = tot["cuadre"]
+    ws["A3"] = f"Cruce del {tot['desde']:%d/%m/%Y} al {tot['hasta']:%d/%m/%Y}"
+    ws["A3"].font = Font(bold=True)
+    _hdr(ws, 4, ["Concepto", "Esperado Bs", "En banco Bs", "Diferencia Bs"])
+    i = 4
+    for f in cq["filas"] + [cq["total"]]:
+        i += 1
+        for j, v in enumerate([f["concepto"], f["esperado"], f["banco"], f["diferencia"]], 1):
+            c = ws.cell(i, j, v)
+            c.border = BORDE
+            if j > 1:
+                c.number_format = NUM
+            if f is cq["total"]:
+                c.font = Font(bold=True)
+        ws.cell(i, 4).fill = _fill(F_OK if abs(f["diferencia"]) < 0.01 else F_ROJO)
+    i += 2
+    c = ws.cell(i, 1, "✔ CUADRA" if cq["cuadra"] else f"✘ NO CUADRA · diferencia Bs {cq['total']['diferencia']:,.2f}")
+    c.font = Font(bold=True, size=13, color="2E7D4F" if cq["cuadra"] else "C00000")
+    if cq["problemas"]:
+        i += 1
+        _hdr(ws, i, ["Qué no cuadra", "Esperado Bs", "En banco Bs", "Diferencia Bs"])
+        for pbl in cq["problemas"]:
+            i += 1
+            vals = [f"{pbl['fecha']:%d/%m} {pbl['modalidad']}: {pbl['motivo']}", pbl["esperado"], pbl["banco"], pbl["diferencia"]]
+            for j, v in enumerate(vals, 1):
+                c = ws.cell(i, j, v)
+                c.border = BORDE
+                if j > 1:
+                    c.number_format = NUM
+            ws.cell(i, 4).fill = _fill(F_ROJO)
     i += 2
     ws.cell(i, 1, "Partidas por estado").font = Font(bold=True, color=AZUL)
-    for e in (AUTO, MANUAL, DIFI, OBS, PEND) + ((REGUL,) if ctx.get("regul") else ()):
+    for e in (AUTO, MANUAL, DIFI, OBS, PEND):
         i += 1
         ws.cell(i, 1, e)
-        ws.cell(i, 2, tot["estados"].get(e, 0) if e != REGUL else len(ctx["regul"])).fill = _fill(_color_estado(e))
+        ws.cell(i, 2, tot["estados"].get(e, 0)).fill = _fill(_color_estado(e))
     i += 2
     ws.cell(i, 1, "Cobertura de extractos").font = Font(bold=True, color=AZUL)
     for b, r in ctx["cobertura"].iterrows():
@@ -620,25 +677,26 @@ def exportar_hoja(path, ctx):
             c.font = Font(color="C00000", bold=True)
     # tabla diaria a la derecha
     cols = ["Fecha", "NETVALLE", "ATC bruto", "Comisión", "ATC neto", "Efectivo", "Estado ATC", "Estado efectivo"]
-    _hdr(ws, 4, cols, start=4)
+    _hdr(ws, 4, cols, start=6)
     est = {r["key"]: r["estado"] for r in items + ctx.get("regul", [])}
+    cierres = cierres[cierres.index <= tot["hasta"]]
     for k, (f, r) in enumerate(cierres.iterrows(), 5):
         vals = [f.to_pydatetime(), r.netvalle, r.atc_bruto, r.comision, r.atc_neto, r.efectivo,
                 est.get(f"{f:%Y-%m-%d}|ATC", "—"), est.get(f"{f:%Y-%m-%d}|EFECTIVO", "—")]
-        for j, v in enumerate(vals, 4):
+        for j, v in enumerate(vals, 6):
             c = ws.cell(k, j, v)
             c.border = BORDE
-            c.number_format = "dd/mm/yyyy" if j == 4 else NUM
-            if j >= 10 and v != "—":
+            c.number_format = "dd/mm/yyyy" if j == 6 else NUM
+            if j >= 12 and v != "—":
                 c.fill = _fill(_color_estado(v))
-            if j == 9 and v < 0:
+            if j == 11 and v < 0:
                 c.fill = _fill(F_ROJO)
     k += 1
-    ws.cell(k, 4, "TOTAL").font = Font(bold=True)
-    for j, col in enumerate(["netvalle", "atc_bruto", "comision", "atc_neto", "efectivo"], 5):
+    ws.cell(k, 6, "TOTAL").font = Font(bold=True)
+    for j, col in enumerate(["netvalle", "atc_bruto", "comision", "atc_neto", "efectivo"], 7):
         c = ws.cell(k, j, round(cierres[col].sum(), 2))
         c.font, c.number_format, c.border = Font(bold=True), NUM, BORDE
-    _anchos(ws, {"A": 46, "B": 26, "C": 3, "D": 12, "E": 13, "F": 13, "G": 11, "H": 13, "I": 13, "J": 24, "K": 24})
+    _anchos(ws, {"A": 70, "B": 15, "C": 15, "D": 15, "E": 3, "F": 12, "G": 13, "H": 13, "I": 11, "J": 13, "K": 13, "L": 24, "M": 24})
     ws.freeze_panes = "A5"
 
     # ── CONCILIACIÓN
@@ -646,7 +704,7 @@ def exportar_hoja(path, ctx):
     cols = ["Fecha cierre", "Modalidad", "Monto esperado", "Banco", "Fecha abono", "Asignación", "Monto banco",
             "Diferencia", "Estado", "Glosa", "Observación"]
     _hdr(ws, 1, cols)
-    for i, r in enumerate(sorted(items + ctx.get("regul", []), key=lambda x: (x["fecha"], x["modalidad"])), 2):
+    for i, r in enumerate(sorted(items, key=lambda x: (x["fecha"], x["modalidad"])), 2):
         dif = round(r["monto_banco"] - r["esperado"], 2) if r["monto_banco"] is not None else None
         vals = [r["fecha"].to_pydatetime(), r["modalidad"], r["esperado"], r["banco"],
                 r["fecha_abono"].to_pydatetime() if r["fecha_abono"] is not None else None, r["asignacion"],
@@ -663,7 +721,7 @@ def exportar_hoja(path, ctx):
             ws.cell(i, 8).fill = _fill(F_ROJO)
         if r["esperado"] < 0:
             ws.cell(i, 3).fill = _fill(F_ROJO)
-    ws.auto_filter.ref = f"A1:K{max(2, len(items) + len(ctx.get('regul', [])) + 1)}"
+    ws.auto_filter.ref = f"A1:K{max(2, len(items) + 1)}"
     ws.freeze_panes = "C2"
     _anchos(ws, {"A": 12, "B": 14, "C": 14, "D": 13, "E": 12, "F": 14, "G": 13, "H": 12, "I": 26, "J": 55, "K": 80})
 
@@ -968,15 +1026,15 @@ def _procesar(cierres, per, bancos, decisiones, alertas_lectura, pie, cfg, exclu
     items = construir_items(cc)
     items, al2, cobertura, sin_asig, hab = conciliar(items, bancos, decisiones, cfg, excluir)
     alertas = list(alertas_lectura) + alertas_dia(cc, per, corte) + al2
-    if corte is not None and len(post):
-        alertas.insert(0, f"CORTE al {corte:%d/%m/%Y}: {len(post)} cierre(s) posteriores (Bs {post['netvalle'].sum():,.2f}) "
-                          f"quedan PENDIENTES DE REGULARIZACIÓN; no se concilian ni entran al asiento.")
+
     regul = construir_items(post)
     for r in regul:
         r.update(estado=REGUL, banco="", fecha_abono=None, asignacion="", monto_banco=None, referencia="", glosa="",
                  obs="Posterior a la fecha de corte.", candidatos=[], sugerencia=None, uid=None)
     tot = resumen(cc, items, per, alertas, None if corte is not None and len(post) else pie)
     tot["post_corte"] = round(post["netvalle"].sum(), 2)
+    tot["cuadre"] = cuadre(items, tot["netvalle"])
+    tot["desde"], tot["hasta"] = cc.index.min(), cc.index.max()
     tot["netvalle_mes"] = round(cierres["netvalle"].sum(), 2)
     tot["corte"] = corte
     return {"per": per, "cierres": cierres, "items": items, "regul": regul, "tot": tot, "alertas": alertas, "corte": corte, "pie": pie,

@@ -173,7 +173,7 @@ def _respuesta(ctx: dict, extra: dict | None = None) -> JSONResponse:
     import io
     buf = io.BytesIO()
     q.exportar_hoja(buf, ctx)
-    cierres = ctx["cierres"].reset_index()
+    cierres = ctx["cierres"][ctx["cierres"].index <= tot["hasta"]].reset_index()
     cierres["fecha"] = cierres["fecha"].dt.strftime("%Y-%m-%d")
     est = {r["key"]: r["estado"] for r in ctx["items"] + ctx.get("regul", [])}
     dias = [{**{k: _v(v) for k, v in row.items()},
@@ -183,11 +183,14 @@ def _respuesta(ctx: dict, extra: dict | None = None) -> JSONResponse:
         "periodo": str(per), "mes": f"{q.MESES[per.month - 1]} {per.year}",
         "corte": _v(ctx["corte"]) if ctx.get("corte") is not None else None,
         "ultimo_dia": _v(ctx["cierres"].index.max()),
-        "tot": {k: _v(v) for k, v in tot.items() if k not in ("estados", "corte")},
+        "tot": {k: _v(v) for k, v in tot.items() if k not in ("estados", "corte", "cuadre", "desde", "hasta")},
         "estados": dict(tot["estados"]),
         "alertas": ctx["alertas"],
         "cobertura": {b: [_v(r["min"]), _v(r["max"])] for b, r in ctx["cobertura"].iterrows()},
-        "items": [_item(r) for r in sorted(ctx["items"] + ctx.get("regul", []), key=lambda x: (x["fecha"], x["modalidad"]))],
+        "items": [_item(r) for r in sorted(ctx["items"], key=lambda x: (x["fecha"], x["modalidad"]))],
+        "cuadre": {"filas": tot["cuadre"]["filas"], "total": tot["cuadre"]["total"], "cuadra": tot["cuadre"]["cuadra"],
+                   "problemas": [{**p, "fecha": _v(p["fecha"])} for p in tot["cuadre"]["problemas"]]},
+        "desde": _v(tot["desde"]), "hasta": _v(tot["hasta"]),
         "dias": dias,
         "bancos": sorted(set(ctx["bancos"]["banco"]) | set(q.CFG["CUENTAS_BANCO"])),
         "hoja_nombre": nombre,

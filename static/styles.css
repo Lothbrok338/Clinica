@@ -128,3 +128,24 @@ footer { color: var(--muted); font-size: 12.5px; padding: 26px 0 40px; text-alig
   .wrap { padding: 0 16px; } .card { padding: 16px; } .pill { display: none; }
   .cand { grid-template-columns: auto 1fr; } .cand .num { grid-column: 2; text-align: left; }
 }
+
+/* cuadre */
+.veredicto { border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; font-size: 15px; }
+.veredicto b { display: block; font: 600 22px var(--serif); margin-bottom: 2px; }
+.veredicto.ok { background: var(--ok-soft); color: var(--ok); }
+.veredicto.bad { background: var(--bad-soft); color: var(--bad); }
+table.cuadre td, table.cuadre th { font-size: 14.5px; }
+table.cuadre tr.total td { font-weight: 600; border-top: 2px solid var(--text); background: var(--gray-soft); }
+table.cuadre td.ic { width: 28px; text-align: center; font-weight: 700; }
+td.ic.ok, .difok { color: var(--ok); } td.ic.bad, .difbad { color: var(--bad); font-weight: 600; }
+.problemas { margin-top: 18px; }
+.problemas h3 { font-size: 17px; margin-bottom: 8px; }
+.prob { display: grid; grid-template-columns: 120px 1fr auto; gap: 12px; align-items: center; border: 1px solid var(--line); border-left: 4px solid var(--bad); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; background: var(--surface); }
+.prob.info { border-left-color: var(--warn); }
+.prob .que { font-weight: 600; }
+.prob .por { color: var(--muted); font-size: 14px; }
+.prob a { font-size: 13.5px; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { .prob a { color: var(--gold); } }
+.notas { margin-top: 16px; font-size: 14px; color: var(--muted); }
+.notas summary { cursor: pointer; }
+@media (max-width: 640px) { .prob { grid-template-columns: 1fr; } }

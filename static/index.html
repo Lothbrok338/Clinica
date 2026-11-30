@@ -43,7 +43,7 @@
     <ul class="files" id="lista"></ul>
     <div class="row">
       <label class="field">Fecha de corte (cierres hasta)<input type="date" id="corte"></label>
-      <span class="muted" style="max-width:520px;font-size:13.5px">Los cierres posteriores al corte quedan como <b>pendientes de regularización</b>: no se concilian ni entran al asiento. Si lo deja vacío, se toma todo el mes.</span>
+      <span class="muted" style="max-width:520px;font-size:13.5px">Solo se cruzan los cierres hasta esta fecha. Si la deja vacía, se cruza todo el mes.</span>
       <button class="btn" id="procesar" disabled>Procesar</button>
     </div>
     <div class="msg err" id="err1" hidden></div>
@@ -55,9 +55,13 @@
       <div class="block-head"><span class="step-n">2</span><div>
         <h2 id="titulo-res">Resumen</h2><p id="sub-res"></p>
       </div></div>
-      <div class="kpis" id="kpis"></div>
-      <div class="estado-general" id="estado"></div>
-      <ul class="alertas" id="alertas"></ul>
+      <div class="veredicto" id="veredicto"></div>
+      <div class="tabla-wrap"><table class="cuadre">
+        <thead><tr><th>Concepto</th><th class="num">Según NETVALLE / ATC</th><th class="num">Encontrado en banco</th><th class="num">Diferencia</th><th></th></tr></thead>
+        <tbody id="cuadre"></tbody>
+      </table></div>
+      <div id="problemas"></div>
+      <details class="notas"><summary>Notas de la lectura de archivos</summary><ul class="alertas" id="alertas"></ul></details>
       <div class="descargas"><a class="btn sec" id="dl-hoja" download>Descargar hoja de trabajo (Excel)</a></div>
     </div>
   </section>

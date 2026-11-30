@@ -99,20 +99,30 @@ $("#aplicar").onclick = async () => {
 function mostrar(j) {
   estado = j;
   if (j.corte && !$("#corte").value) $("#corte").value = j.corte;
-  const t = j.tot;
-  $("#titulo-res").textContent = `Resumen · ${j.mes}` + (j.corte ? ` · corte al ${fdate(j.corte)}` : "");
-  $("#sub-res").textContent = "Extractos: " + Object.entries(j.cobertura).map(([b, r]) => `${b} ${fdate(r[0])}–${fdate(r[1])}`).join(" · ");
-  const k = [
-    ["NETVALLE" + (j.corte ? " al corte" : ""), t.netvalle], ["ATC bruto", t.atc_bruto], ["Comisiones ATC", t.comision],
-    ["ATC neto", t.atc_neto], ["Efectivo", t.efectivo], ["Conciliado", t.conciliado, "ok"],
-    ["Pendiente", t.pendiente, t.pendiente > 0 ? "warn" : "ok"], ["Diferencias", t.diferencias, Math.abs(t.diferencias) > 0.005 ? "bad" : "ok"],
-  ];
-  if (t.inconsistencia) k.push(["Inconsistencia (efectivo negativo)", t.inconsistencia, "bad"]);
-  if (j.corte && t.post_corte) k.push(["Posterior al corte · por regularizar", t.post_corte]);
-  $("#kpis").innerHTML = k.map(([l, v, c]) => `<div class="kpi ${c || ""}"><small>${esc(l)}</small><b>${fmt(v)}</b></div>`).join("");
-  const ok = t.observadas === 0;
-  $("#estado").className = "estado-general " + (ok && Math.abs(t.diferencias) < 0.005 ? "ok" : "warn");
-  $("#estado").innerHTML = `<span>${esc(t.estado_general)}</span><span>${Object.entries(j.estados).map(([e, n]) => `${esc(e)}: ${n}`).join(" · ")}</span>`;
+  const cq = j.cuadre, t = j.tot;
+  $("#titulo-res").textContent = `Cuadre · cierres del ${fdate(j.desde)} al ${fdate(j.hasta)}`;
+  $("#sub-res").textContent = "Extractos usados: " + Object.entries(j.cobertura).map(([b, r]) => `${b} (${fdate(r[0])} al ${fdate(r[1])})`).join(" · ");
+  const nAcc = cq.problemas.filter((p) => p.accion).length;
+  const v = $("#veredicto");
+  if (cq.cuadra) {
+    v.className = "veredicto ok";
+    v.innerHTML = `<b>✔ Cuadra</b>Todo lo facturado en NETVALLE (Bs ${fmt(cq.total.esperado)}) está respaldado en el banco.`;
+  } else {
+    v.className = "veredicto bad";
+    v.innerHTML = `<b>✘ No cuadra · diferencia Bs ${fmt(cq.total.diferencia)}</b>` +
+      `${cq.problemas.length} partida(s) explican la diferencia` + (nAcc ? `; ${nAcc} necesita(n) su revisión en el paso 3.` : ".");
+  }
+  const fila = (f, total) => {
+    const ok = Math.abs(f.diferencia) < 0.005;
+    return `<tr class="${total ? "total" : ""}"><td>${esc(f.concepto)}</td><td class="num">${fmt(f.esperado)}</td><td class="num">${fmt(f.banco)}</td>
+      <td class="num ${ok ? "difok" : "difbad"}">${ok ? "0,00" : fmt(f.diferencia)}</td><td class="ic ${ok ? "ok" : "bad"}">${ok ? "✔" : "✘"}</td></tr>`;
+  };
+  $("#cuadre").innerHTML = cq.filas.map((f) => fila(f, false)).join("") + fila(cq.total, true);
+  $("#problemas").innerHTML = cq.problemas.length ? `<div class="problemas"><h3>Qué no cuadra</h3>` + cq.problemas.map((p) => `
+    <div class="prob ${p.accion ? "" : "info"}">
+      <span class="que">${fdate(p.fecha)}<br><span class="muted" style="font-weight:400">${esc(p.modalidad)}</span></span>
+      <span><span class="que">Esperado ${fmt(p.esperado)} · en banco ${p.banco === null ? "—" : fmt(p.banco)} · diferencia ${fmt(p.diferencia)}</span><br><span class="por">${esc(p.motivo)}</span></span>
+      ${p.accion ? `<a href="#paso3">Revisar ↓</a>` : ""}</div>`).join("") + `</div>` : "";
   $("#alertas").innerHTML = j.alertas.map((a) => `<li class="${/CONFLICTO|negativo/.test(a) ? "fuerte" : ""}">${esc(a)}</li>`).join("");
   const dl = $("#dl-hoja"); dl.href = b64Url(j.hoja_b64, XLSX); dl.download = j.hoja_nombre;
   ["#paso2", "#paso3", "#paso4", "#paso5"].forEach((s) => $(s).hidden = false);
