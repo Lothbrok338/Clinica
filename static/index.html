@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conciliador Clínica</title>
+<meta name="description" content="Conciliación mensual de ingresos de la Clínica: NETVALLE, ATC y extractos BNB, con asiento SAP.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0B2545"/><path d="M16 7v18M7 16h18" stroke="#B08D57" stroke-width="3.2" stroke-linecap="round"/></svg>
+      <span><strong>Conciliador Clínica</strong><small>Contabilidad · Sección Ingresos</small></span>
+    </a>
+    <div class="top-actions">
+      <span class="pill" title="Los archivos se procesan en memoria y se descartan"><span class="dot"></span>Sin almacenamiento de datos</span>
+      <form method="post" action="/logout"><button class="btn sec" type="submit">Salir</button></form>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <p class="eyebrow">QuickClínica · motor v2</p>
+    <h1>Conciliación mensual de ingresos de la Clínica</h1>
+    <p class="lead">NETVALLE se separa en ATC (bruto, comisión y neto) y efectivo (NETVALLE − ATC bruto). Cada monto se busca con importe exacto en los extractos BNB. Lo que no tenga un único candidato queda para su revisión.</p>
+  </section>
+
+  <!-- 1 · ARCHIVOS -->
+  <section class="wrap block card" id="paso1">
+    <div class="block-head"><span class="step-n">1</span><div>
+      <h2>Archivos del mes</h2>
+      <p>Suelte todo junto: <b>NETVALLE</b> (.xls), <b>CSV ATC</b>, <b>extracto BNB Clínica</b> y <b>extracto BNB general</b>. Opcional: el <b>asiento SAP del mes anterior</b> (excluye lo ya contabilizado) y la <b>hoja de trabajo anterior</b> (conserva sus confirmaciones). Cada archivo se reconoce por su contenido. El nombre del extracto que contenga «CLINICA» define el banco Clínica.</p>
+    </div></div>
+    <label class="drop" id="drop">
+      <input type="file" id="inp" multiple hidden accept=".xls,.xlsx,.xlsm,.csv">
+      <b>Arrastre los archivos aquí o haga clic para elegirlos</b>
+      <span class="muted">Máximo 25 MB por archivo</span>
+    </label>
+    <ul class="files" id="lista"></ul>
+    <div class="row">
+      <label class="field">Fecha de corte (cierres hasta)<input type="date" id="corte"></label>
+      <span class="muted" style="max-width:520px;font-size:13.5px">Los cierres posteriores al corte quedan como <b>pendientes de regularización</b>: no se concilian ni entran al asiento. Si lo deja vacío, se toma todo el mes.</span>
+      <button class="btn" id="procesar" disabled>Procesar</button>
+    </div>
+    <div class="msg err" id="err1" hidden></div>
+  </section>
+
+  <!-- 2 · RESUMEN -->
+  <section class="wrap block" id="paso2" hidden>
+    <div class="card">
+      <div class="block-head"><span class="step-n">2</span><div>
+        <h2 id="titulo-res">Resumen</h2><p id="sub-res"></p>
+      </div></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="estado-general" id="estado"></div>
+      <ul class="alertas" id="alertas"></ul>
+      <div class="descargas"><a class="btn sec" id="dl-hoja" download>Descargar hoja de trabajo (Excel)</a></div>
+    </div>
+  </section>
+
+  <!-- 3 · REVISIÓN -->
+  <section class="wrap block" id="paso3" hidden>
+    <div class="card">
+      <div class="block-head"><span class="step-n">3</span><div>
+        <h2>Revisión manual</h2>
+        <p>Elija un candidato o escriba los datos del depósito y marque <b>Confirmar</b>. Puede confirmar aunque no haya candidato, sea de otro mes o con importe distinto: la diferencia queda visible.</p>
+      </div></div>
+      <div class="rev" id="rev"></div>
+    </div>
+  </section>
+
+  <!-- 4 · CONCILIACIÓN -->
+  <section class="wrap block" id="paso4" hidden>
+    <div class="card">
+      <div class="block-head"><span class="step-n">4</span><div><h2>Conciliación por cierre</h2><p>Filtre por estado.</p></div></div>
+      <div class="filtros" id="filtros"></div>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th>Fecha cierre</th><th>Modalidad</th><th class="num">Esperado</th><th>Banco</th><th>Fecha abono</th><th>Asignación</th><th class="num">Monto banco</th><th class="num">Diferencia</th><th>Estado</th><th>Observación</th></tr></thead>
+        <tbody id="tabla"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- 5 · SAP -->
+  <section class="wrap block" id="paso5" hidden>
+    <div class="card">
+      <div class="block-head"><span class="step-n">5</span><div>
+        <h2>Aplicar revisión y generar asiento SAP</h2>
+        <p>Se usa la plantilla SAP incluida (formato del asiento 1400001741). Opcional: suba un maestro SAP en blanco propio, extractos posteriores para cerrar pendientes, o la hoja de trabajo editada en Excel (reemplaza la de esta sesión).</p>
+      </div></div>
+      <label class="drop" id="drop2">
+        <input type="file" id="inp2" multiple hidden accept=".xls,.xlsx,.xlsm,.csv">
+        <b>Archivos opcionales</b><span class="muted">Plantilla SAP · extractos posteriores · asiento anterior · hoja de trabajo editada</span>
+      </label>
+      <ul class="files" id="lista2"></ul>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="permitir"> Permitir asiento definitivo con diferencias confirmadas</label>
+        <button class="btn gold" id="aplicar">Aplicar y generar SAP</button>
+      </div>
+      <div class="msg err" id="err5" hidden></div>
+      <ul class="controles" id="controles"></ul>
+      <div class="descargas" id="descargas"></div>
+    </div>
+  </section>
+</main>
+<footer>Los archivos se procesan en memoria y no se guardan. Las cuentas SAP salen del asiento real; el sistema no inventa cuentas.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
